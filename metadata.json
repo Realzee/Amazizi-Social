@@ -1,0 +1,6 @@
+{
+  "name": "Amazizi Services",
+  "description": "Multi-tenant social scheduling suite and AI companion powered with automated media workflows for Amazizi Services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

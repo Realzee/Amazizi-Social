@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Catch-all safety-first absolute default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'anonymous');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == "mzwelisto@gmail.com" ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Helper to validate Company Entity
+    function isValidCompany(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 150
+        && data.industry is string && data.industry.size() > 0 && data.industry.size() <= 150
+        && data.color is string && data.color.size() <= 20
+        && (!data.keys().hasAll(['keywords']) || (data.keywords is string && data.keywords.size() <= 500))
+        && (!data.keys().hasAll(['defaultTone']) || (data.defaultTone is string && data.defaultTone.size() <= 100))
+        && (!data.keys().hasAll(['logoText']) || (data.logoText is string && data.logoText.size() <= 10));
+    }
+
+    // Helper to validate Account Entity
+    function isValidAccount(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.companyId is string && data.companyId.size() <= 128
+        && data.platform is string && data.platform.size() <= 30
+        && data.handle is string && data.handle.size() > 0 && data.handle.size() <= 100
+        && data.connected is bool
+        && data.followers is int && data.followers >= 0
+        && (!data.keys().hasAll(['avatar']) || (data.avatar is string && data.avatar.size() <= 30));
+    }
+
+    // Helper to validate Post Entity
+    function isValidPost(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.companyId is string && data.companyId.size() <= 128
+        && data.caption is string && data.caption.size() <= 5000
+        && data.status is string && (data.status == 'scheduled' || data.status == 'published' || data.status == 'draft')
+        && (!data.keys().hasAll(['platforms']) || (data.platforms is list && data.platforms.size() <= 10))
+        && (!data.keys().hasAll(['hashtags']) || (data.hashtags is list && data.hashtags.size() <= 50))
+        && (!data.keys().hasAll(['imagePrompt']) || (data.imagePrompt is string && data.imagePrompt.size() <= 2000))
+        && (!data.keys().hasAll(['imageUrl']) || (data.imageUrl is string && data.imageUrl.size() <= 2000))
+        && (!data.keys().hasAll(['isVideo']) || (data.isVideo is bool))
+        && (!data.keys().hasAll(['videoUrl']) || (data.videoUrl is string || data.videoUrl == null))
+        && (!data.keys().hasAll(['scheduledTime']) || (data.scheduledTime is string && data.scheduledTime.size() <= 50))
+        && (!data.keys().hasAll(['postedAt']) || (data.postedAt is string || data.postedAt == null));
+    }
+
+    // Helper to validate PostingLog Entity
+    function isValidPostingLog(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.postId is string && data.postId.size() <= 128
+        && data.companyId is string && data.companyId.size() <= 128
+        && data.timestamp is string && data.timestamp.size() <= 50
+        && data.status is string && (data.status == 'success' || data.status == 'failed')
+        && (!data.keys().hasAll(['platforms']) || (data.platforms is list && data.platforms.size() <= 10))
+        && (!data.keys().hasAll(['captionExcerpt']) || (data.captionExcerpt is string && data.captionExcerpt.size() <= 200))
+        && (!data.keys().hasAll(['targetAccounts']) || (data.targetAccounts is list && data.targetAccounts.size() <= 20));
+    }
+
+    // Rules for companies
+    match /companies/{companyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(companyId) && isValidCompany(incoming());
+      allow update: if isSignedIn() && isValidCompany(incoming()) && (
+        isAdmin() || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'industry', 'keywords', 'defaultTone', 'logoText', 'color'])
+        )
+      );
+      allow delete: if isAdmin() || (isSignedIn() && companyId != "co_1");
+    }
+
+    // Rules for accounts
+    match /accounts/{accountId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(accountId) && isValidAccount(incoming());
+      allow update: if isSignedIn() && isValidAccount(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'connected', 'followers', 'avatar'])
+      );
+      allow delete: if isSignedIn();
+    }
+
+    // Rules for posts
+    match /posts/{postId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(postId) && isValidPost(incoming());
+      allow update: if isSignedIn() && isValidPost(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyId', 'platforms', 'caption', 'hashtags', 'imagePrompt', 
+          'imageUrl', 'isVideo', 'videoUrl', 'scheduledTime', 'status', 'postedAt', 
+          'customImagePromptUsed', 'metrics'
+        ])
+      );
+      allow delete: if isSignedIn();
+    }
+
+    // Rules for postingLogs
+    match /postingLogs/{logId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(logId) && isValidPostingLog(incoming());
+      allow update: if isSignedIn() && isValidPostingLog(incoming());
+      allow delete: if isAdmin();
+    }
+  }
+}
